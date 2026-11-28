@@ -418,7 +418,6 @@ class CaptureProbeService : Service() {
                 val elapsed = (now - lastReportAt).coerceAtLeast(1L)
                 val fps = (frameCount - lastReportFrames) * 1_000.0 / elapsed
                 CaptureProbeStatus.frame(image.width, image.height, frameCount, fps)
-                updateNotification(CaptureProbeStatus.snapshot().summary())
                 Log.i(
                     TAG,
                     "FRAME_RATE size=${image.width}x${image.height} fps=${"%.1f".format(fps)} frames=$frameCount"
@@ -454,7 +453,7 @@ class CaptureProbeService : Service() {
 
     private fun startForegroundCompat() {
         createChannel()
-        val notification = notification("正在等待屏幕帧，不保存完整录像")
+        val notification = notification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -487,11 +486,6 @@ class CaptureProbeService : Service() {
             result[index] = (red * 30 + green * 59 + blue * 11) / 100
         }
         return result
-    }
-
-    private fun updateNotification(text: String) {
-        getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ID, notification(text))
     }
 
     /** 与屏幕缩放同一套换算，直接返回 0xRRGGBB，不分配数组（圆标和指纹每 50ms 要取几千个点）。 */
@@ -1176,10 +1170,15 @@ class CaptureProbeService : Service() {
         }
     }
 
-    private fun notification(text: String): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+    /**
+     * 前台常驻通知保持纯静态文字、不含任何数字，也不在采帧循环中重复 notify：
+     * Android 15+ 敏感通知保护会把通知里的多位数帧计数误判为验证码（key_sensitive_content=true），
+     * 把本应用加入 SensitiveContentPackages，强制给全屏悬浮窗加上 isSecure=true，导致截屏整屏黑屏。
+     */
+    private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_counter)
-            .setContentTitle("记牌器截屏探针")
-            .setContentText(text)
+            .setContentTitle(NOTIFICATION_TITLE)
+            .setContentText(NOTIFICATION_TEXT)
             .setOngoing(true)
             .build()
 
@@ -1197,6 +1196,8 @@ class CaptureProbeService : Service() {
     companion object {
         private const val CHANNEL_ID = "card_counter_capture"
         private const val NOTIFICATION_ID = 1002
+        internal const val NOTIFICATION_TITLE = "记牌器截屏探针"
+        internal const val NOTIFICATION_TEXT = "正在后台识别牌面，不保存录像"
         private const val EXTRA_RESULT_CODE = "result_code"
         private const val EXTRA_DATA = "projection_data"
         private const val ACTION_REQUEST_NEW_GAME = "com.example.cardcounter.REQUEST_NEW_GAME"

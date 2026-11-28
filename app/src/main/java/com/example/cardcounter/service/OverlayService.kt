@@ -541,8 +541,8 @@ class OverlayService : Service() {
 
     private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_stat_counter)
-        .setContentTitle("记牌器运行中")
-        .setContentText("已按当前场景自动显示记牌器")
+        .setContentTitle(NOTIFICATION_TITLE)
+        .setContentText(NOTIFICATION_TEXT)
         .setOngoing(true)
         .build()
 
@@ -563,6 +563,8 @@ class OverlayService : Service() {
     companion object {
         private const val CHANNEL_ID = "card_counter_overlay"
         private const val NOTIFICATION_ID = 1001
+        internal const val NOTIFICATION_TITLE = "记牌器运行中"
+        internal const val NOTIFICATION_TEXT = "已按当前场景自动显示记牌器"
         private const val LEAVE_TABLE_DELAY_MS = 3_000L
         private const val TAG = "OverlayService"
         private const val CONFIRMED_BANNER_MS = 2_000L
