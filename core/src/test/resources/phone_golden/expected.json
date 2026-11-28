@@ -290,7 +290,7 @@
      "crop": [
       180,
       213,
-      203,
+      204,
       70
      ],
      "fp": "c7e20bce3e2322da"
@@ -331,7 +331,7 @@
      "crop": [
       690,
       0,
-      132,
+      133,
       70
      ],
      "fp": "492cf888587233e3"
@@ -614,9 +614,9 @@
      "state": "CARD",
      "turn": false,
      "crop": [
-      939,
+      938,
       62,
-      162,
+      163,
       56
      ],
      "fp": "29b1e2ab032a549c"
@@ -825,12 +825,12 @@
   },
   {
    "id": "f14",
-   "source": "g102658-3@512501ms",
+   "source": "g102658-3@537872ms",
    "label": "牌桌被挡",
    "table_visible": false,
    "zones": {
     "TOP": {
-     "state": "EMPTY",
+     "state": "OCCLUDED",
      "turn": false,
      "crop": [
       690,
@@ -838,7 +838,7 @@
       82,
       70
      ],
-     "fp": "26df2f0da6be5240"
+     "fp": "e8aeda359b5a75a4"
     },
     "LEFT_TOP": {
      "state": "EMPTY",
@@ -849,10 +849,10 @@
       152,
       56
      ],
-     "fp": "deb21fb3092286f1"
+     "fp": "24b983e66c7cfcd1"
     },
     "LEFT_BOTTOM": {
-     "state": "CARD",
+     "state": "OCCLUDED",
      "turn": false,
      "crop": [
       180,
@@ -860,7 +860,7 @@
       181,
       70
      ],
-     "fp": "7b786bb07efa3c24"
+     "fp": "539b3ad54142c61a"
     },
     "RIGHT_TOP": {
      "state": "EMPTY",
@@ -871,7 +871,7 @@
       141,
       56
      ],
-     "fp": "90d2061e3b11e985"
+     "fp": "18ff4c0bb1b1fe31"
     },
     "RIGHT_BOTTOM": {
      "state": "EMPTY",
@@ -882,7 +882,7 @@
       141,
       70
      ],
-     "fp": "2ea022a6495e3c77"
+     "fp": "a76d769ba9d0012d"
     }
    }
   },
@@ -1146,20 +1146,20 @@
   },
   {
    "id": "f19",
-   "source": "g102658-3@516066ms",
+   "source": "g102658-3@511668ms",
    "label": "运动对·前一帧",
    "table_visible": true,
    "zones": {
     "TOP": {
      "state": "EMPTY",
-     "turn": true,
+     "turn": false,
      "crop": [
       690,
       0,
       82,
       70
      ],
-     "fp": "58be759b3bb81545"
+     "fp": "c5f862defb708096"
     },
     "LEFT_TOP": {
      "state": "EMPTY",
@@ -1170,10 +1170,10 @@
       152,
       56
      ],
-     "fp": "db92660c80bc2f49"
+     "fp": "7c8f02cbefccd6e8"
     },
     "LEFT_BOTTOM": {
-     "state": "EMPTY",
+     "state": "CARD",
      "turn": false,
      "crop": [
       180,
@@ -1181,7 +1181,7 @@
       181,
       70
      ],
-     "fp": "d417e9fb7f607596"
+     "fp": "6353e133adecf352"
     },
     "RIGHT_TOP": {
      "state": "EMPTY",
@@ -1192,7 +1192,7 @@
       141,
       56
      ],
-     "fp": "f141eb79a7079c60"
+     "fp": "f0d7d2b144dd9160"
     },
     "RIGHT_BOTTOM": {
      "state": "EMPTY",
@@ -1209,22 +1209,22 @@
   },
   {
    "id": "f20",
-   "source": "g102658-3@516112ms",
+   "source": "g102658-3@511703ms",
    "label": "运动对",
    "prev": "f19",
    "table_visible": true,
    "zones": {
     "TOP": {
-     "state": "CARD",
-     "turn": true,
+     "state": "EMPTY",
+     "turn": false,
      "crop": [
       690,
       0,
       82,
       70
      ],
-     "fp": "087efacb4038df24",
-     "still": false
+     "fp": "9042da5f392aa8b4",
+     "still": true
     },
     "LEFT_TOP": {
      "state": "EMPTY",
@@ -1235,11 +1235,11 @@
       152,
       56
      ],
-     "fp": "44e6b5d6277513b4",
+     "fp": "168bd51b76500ae8",
      "still": true
     },
     "LEFT_BOTTOM": {
-     "state": "EMPTY",
+     "state": "CARD",
      "turn": false,
      "crop": [
       180,
@@ -1247,8 +1247,8 @@
       181,
       70
      ],
-     "fp": "eb7c50746aa511a5",
-     "still": true
+     "fp": "75dcee9c938830ed",
+     "still": false
     },
     "RIGHT_TOP": {
      "state": "EMPTY",
@@ -1259,7 +1259,7 @@
       141,
       56
      ],
-     "fp": "ced3a53ab5b93ccc",
+     "fp": "a7485d34989817b2",
      "still": true
     },
     "RIGHT_BOTTOM": {
@@ -1271,7 +1271,7 @@
       141,
       70
      ],
-     "fp": "bc2e4d5917b8105c",
+     "fp": "29a7253adee1cc71",
      "still": true
     }
    }

@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 
 MODEL_SHA256 = "27391b7d826db83d988a48825c36707e9fac852aa06c97a7019a204dcaa39203"
-VISION_RULE_VERSION = "v4-0b8f5900569d"
+VISION_RULE_VERSION = "v4-600c97ae16c3"
 
 CANVAS_W = 1280
 CANVAS_H = 578
@@ -42,7 +42,6 @@ EDGE_CHECK_PX = 12
 GAP_STOP_PX = 12
 EXPAND_MARGIN_PX = 10
 # CaptureProbeService
-PLAY_WHITE_LIMIT = 190
 CARD_WHITE_COLUMN_MIN_PIXELS = 8
 # TurnBadge.kt
 BADGE_Y_OFFSETS = (0, -12, -24, -30)
@@ -168,12 +167,14 @@ class Screen:
 
 
 def is_table_visible(screen: Screen) -> bool:
-    """7 点绿布投票，至少命中 3 个（green - red >= 50 过滤半透明通知栏遮罩）。"""
+    """7 点绿布投票，至少命中 5 个（normal 过滤半透明通知栏遮罩；dimmed 兼容烧牌/开点纯压暗绿桌）。"""
     xs = [p[0] for p in TABLE_GREEN_PROBES]
     ys = [p[1] for p in TABLE_GREEN_PROBES]
     px = screen.rgb(xs, ys)
     r, g, b = px[:, 0], px[:, 1], px[:, 2]
-    green = (g >= 70) & (g - r >= 50) & (g - b >= 10)
+    normal = (g >= 70) & (g - r >= 50) & (g - b >= 10)
+    dimmed = (g >= 45) & (g <= 69) & (r <= 20) & (g - r >= 35) & (g - b >= 7) & (g >= r * 3)
+    green = normal | dimmed
     return int(green.sum()) >= TABLE_GREEN_MIN_HITS
 
 
@@ -206,11 +207,13 @@ def zone_visibility(screen: Screen, spec: ZoneSpec, step: int = PLAY_VISIBILITY_
 
 
 def _white_columns(screen: Screen, top: int, bottom: int) -> np.ndarray:
-    """CaptureProbeService.isCardWhiteColumn 对画布每一列 x 的结果（行 top 到 bottom-1，白点 >= 8 个）。"""
+    """CaptureProbeService.isCardWhiteColumn 对画布每一列 x 的结果（行 top 到 bottom-1，牌面点 >= 8 个）。"""
     xs = np.arange(CANVAS_W)
     ys = np.arange(top, bottom)
     px = screen.grid_rgb(xs, ys)
-    white = px.min(axis=2) >= PLAY_WHITE_LIMIT
+    high = px.max(axis=2)
+    low = px.min(axis=2)
+    white = (high >= CARD_SURFACE_MIN_BRIGHTNESS) & (high - low <= CARD_SURFACE_MAX_SATURATION)
     return white.sum(axis=0) >= CARD_WHITE_COLUMN_MIN_PIXELS
 
 

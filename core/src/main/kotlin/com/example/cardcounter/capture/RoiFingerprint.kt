@@ -43,6 +43,8 @@ object RoiFingerprint {
 
     /**
      * 比较中间核心区（row 4..11，避开顶边头像与邻座圆标压顶 row 0..3、底部光效文字 row 12..15）是否达到换牌级变动。
+     * 同时按核心区平均亮度做比例归一化对比：烧牌/开点整屏压暗或恢复亮屏时，全局同比例缩放不视为换牌；
+     * 只有原始像素差与亮度归一化后差异均达 [minPoints]，才判定为真实盖牌换牌。
      */
     fun hasCoreAreaChanged(
         previous: IntArray,
@@ -50,19 +52,75 @@ object RoiFingerprint {
         minPoints: Int = DEFAULT_CORE_CHANGE_MIN_POINTS
     ): Boolean {
         if (previous.size != COLUMNS * ROWS || current.size != COLUMNS * ROWS) return false
-        var changed = 0
+        var rawChanged = 0
+        var prevSum = 0L
+        var currSum = 0L
         for (row in CORE_ROW_START until CORE_ROW_END_EXCLUSIVE) {
             val rowOffset = row * COLUMNS
             for (col in 0 until COLUMNS) {
                 val index = rowOffset + col
-                if (pixelChanged(previous[index], current[index])) {
-                    changed++
-                    if (changed >= minPoints) return true
+                val before = previous[index]
+                val after = current[index]
+                if (pixelChanged(before, after)) rawChanged++
+                prevSum += rgbSum(before)
+                currSum += rgbSum(after)
+            }
+        }
+        if (rawChanged < minPoints) return false
+        if (prevSum == 0L || currSum == 0L) return true
+        val bright: IntArray
+        val dark: IntArray
+        val brightSum: Long
+        val darkSum: Long
+        if (prevSum >= currSum) {
+            bright = previous
+            dark = current
+            brightSum = prevSum
+            darkSum = currSum
+        } else {
+            bright = current
+            dark = previous
+            brightSum = currSum
+            darkSum = prevSum
+        }
+        val threshold = CHANNEL_DELTA.toLong() * darkSum
+        var normalizedChanged = 0
+        for (row in CORE_ROW_START until CORE_ROW_END_EXCLUSIVE) {
+            val rowOffset = row * COLUMNS
+            for (col in 0 until COLUMNS) {
+                val index = rowOffset + col
+                if (scaledPixelChanged(bright[index], dark[index], brightSum, darkSum, threshold)) {
+                    normalizedChanged++
+                    if (normalizedChanged >= minPoints) return true
                 }
             }
         }
         return false
     }
+
+    private fun rgbSum(rgb: Int): Int =
+        ((rgb shr 16) and 0xff) + ((rgb shr 8) and 0xff) + (rgb and 0xff)
+
+    private fun scaledPixelChanged(
+        bright: Int,
+        dark: Int,
+        brightSum: Long,
+        darkSum: Long,
+        threshold: Long
+    ): Boolean =
+        scaledChannelChanged(bright, dark, 16, brightSum, darkSum, threshold) ||
+            scaledChannelChanged(bright, dark, 8, brightSum, darkSum, threshold) ||
+            scaledChannelChanged(bright, dark, 0, brightSum, darkSum, threshold)
+
+    private fun scaledChannelChanged(
+        bright: Int,
+        dark: Int,
+        shift: Int,
+        brightSum: Long,
+        darkSum: Long,
+        threshold: Long
+    ): Boolean =
+        abs(((bright shr shift) and 0xff).toLong() * darkSum - ((dark shr shift) and 0xff).toLong() * brightSum) > threshold
 
     private fun pixelChanged(before: Int, after: Int): Boolean =
         channelChanged(before, after, 16) || channelChanged(before, after, 8) || channelChanged(before, after, 0)

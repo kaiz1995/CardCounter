@@ -114,4 +114,41 @@ class PlayZoneExpandedCropTest {
         val expanded = PlayZone.SELF.expandedYoloCrop(width, height) { _, _, _ -> true }
         assertEquals(base, expanded)
     }
+
+    @Test
+    fun expandsDimmedCardsWithCardSurfaceColorAndIgnoresDimmedGreenTable() {
+        // RIGHT_BOTTOM base: left=960, width=141 -> 960..1100
+        // 压暗牌面 (155, 155, 155) 从 850 延伸到 975，压暗绿桌 (12, 55, 45) 铺满其余列
+        fun isDimmedCardColumn(columnColor: (Int) -> Int): (Int, Int, Int) -> Boolean = { x, top, bottom ->
+            var matched = 0
+            val rgb = columnColor(x)
+            val red = (rgb shr 16) and 0xff
+            val green = (rgb shr 8) and 0xff
+            val blue = rgb and 0xff
+            for (y in top until bottom) {
+                if (isCardSurfaceColor(red, green, blue)) {
+                    matched++
+                    if (matched >= 8) break
+                }
+            }
+            matched >= 8
+        }
+
+        val expanded = PlayZone.RIGHT_BOTTOM.expandedYoloCrop(
+            width,
+            height,
+            isDimmedCardColumn { x -> if (x in 850..975) 0x9b9b9b else 0x0c372d }
+        )
+        assertEquals(840, expanded.left)
+        assertEquals(1_101 - 840, expanded.width)
+
+        // 全为压暗绿桌 (12, 55, 45) 时不触发扩展，保持 base 裁剪框
+        val base = PlayZone.RIGHT_BOTTOM.yoloCrop(width, height)
+        val greenOnly = PlayZone.RIGHT_BOTTOM.expandedYoloCrop(
+            width,
+            height,
+            isDimmedCardColumn { _ -> 0x0c372d }
+        )
+        assertEquals(base, greenOnly)
+    }
 }

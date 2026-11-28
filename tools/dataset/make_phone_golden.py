@@ -80,7 +80,8 @@ def select() -> list[dict]:
         zone_state(z) == pv.CARD for z in r["zones"].values()) >= 3)
     long_run = rows_where(main, lambda r: any(len(z.get("dets") or []) >= 7 for z in r["zones"].values()))
     badge = rows_where(main, lambda r: any(z["turn"] for z in r["zones"].values()))
-    hidden = rows_where(main, lambda r: not r["table_visible"])
+    # 489s/512s 处是烧牌压暗绿桌（新规则下仍算牌桌可见），537.7s 起才是真正的结算画面“牌桌被挡”。
+    hidden = rows_where(main, lambda r: not r["table_visible"] and r["ts_ms"] >= 537700)
     still_pair = rows_where(main, lambda r: sum(
         z.get("still") is True and zone_state(z) == pv.CARD for z in r["zones"].values()) >= 2)
     moving_pair = rows_where(main, lambda r: any(

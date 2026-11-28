@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import com.example.cardcounter.capture.PlayCrop
 import com.example.cardcounter.capture.PlayZone
+import com.example.cardcounter.capture.isCardSurfaceColor
 import com.example.cardcounter.domain.Rank
 import com.example.cardcounter.domain.RankCounts
 import java.io.File
@@ -150,7 +151,7 @@ class RealRoiRecognitionTest {
                 val r = (rgb shr 16) and 0xff
                 val g = (rgb shr 8) and 0xff
                 val b = rgb and 0xff
-                if (r >= 190 && g >= 190 && b >= 190) {
+                if (isCardSurfaceColor(r, g, b)) {
                     whitePixels++
                     if (whitePixels >= 8) return@expandedYoloCrop true
                 }

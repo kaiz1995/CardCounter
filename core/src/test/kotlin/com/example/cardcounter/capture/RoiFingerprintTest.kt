@@ -63,4 +63,31 @@ class RoiFingerprintTest {
         assertFalse(RoiFingerprint.hasCoreAreaChanged(base, changedAt(9..9, 7), minPoints = 8))
         assertTrue(RoiFingerprint.hasCoreAreaChanged(base, changedAt(9..9, 8), minPoints = 8))
     }
+
+    @Test
+    fun globalDimmingAndRecoveryDoNotTriggerCoreAreaChange() {
+        val bright = IntArray(RoiFingerprint.COLUMNS * RoiFingerprint.ROWS) { idx ->
+            val col = idx % RoiFingerprint.COLUMNS
+            when {
+                col < 15 -> 0xeeeeee // 白牌面
+                col < 22 -> 0x202020 // 黑花色字符
+                else -> 0x1e826d // 绿桌面
+            }
+        }
+        val dimmed = IntArray(bright.size) { idx ->
+            val rgb = bright[idx]
+            val r = (((rgb shr 16) and 0xff) / 2)
+            val g = (((rgb shr 8) and 0xff) / 2)
+            val b = ((rgb and 0xff) / 2)
+            (r shl 16) or (g shl 8) or b
+        }
+        assertFalse(RoiFingerprint.hasCoreAreaChanged(bright, dimmed))
+        assertFalse(RoiFingerprint.hasCoreAreaChanged(dimmed, bright))
+
+        // 压暗下若真实盖牌换花色（结构点变化 >= 8），仍必须检出。
+        val swappedWhileDimmed = dimmed.copyOf().also { arr ->
+            for (c in 0 until 10) arr[8 * RoiFingerprint.COLUMNS + c] = 0x101010
+        }
+        assertTrue(RoiFingerprint.hasCoreAreaChanged(bright, swappedWhileDimmed, minPoints = 8))
+    }
 }

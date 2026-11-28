@@ -160,11 +160,14 @@ sealed interface PlayGateDecision {
  * 1. 先调用 [check] 判断是否放行（不修改状态）；只有账本真正 Accepted 后才调用 [commitAccepted] 更新状态，
  *    避免账本拒绝（Rejected/Paused）后门控状态失真吞掉后续合法出牌。check / commitAccepted 都带时间戳（毫秒，同一时钟）。
  * 2. 未解锁（没轮到过这一家、没真正长清桌、也没经清桌+他座出牌）时：
- *    - 与上一手完全相同：判 [PlaySuppressionReason.EXACT_DUPLICATE]，不限时间；
- *    - 与上一手主点数相同且互为子集或超集（例如漏掉边缘牌重认补全）：只在上次入账后 [SUBSET_WINDOW_MS] 内
- *      判 [PlaySuppressionReason.SUBSET_OR_SUPERSET]。超出时间窗就不再是“同一手补全重认”，
- *      而是挂王没人要、旧牌没收走就盖牌续出同主点数的新一手，必须放行；
- *    - 只有主点数不同的全新牌（例如挂王后直接盖牌）才放行。
+ *    - 若前后手均有核心区指纹且核心区变动达到换牌门槛（`directCoverSwap`）：直接放行（未清桌直接盖牌连出）；
+ *    - 否则（未发生核心区换牌）：
+ *      - 与上一手完全相同：判 [PlaySuppressionReason.EXACT_DUPLICATE]，不限时间；
+ *      - 与上一手主点数相同且互为子集或超集（例如漏掉边缘牌重认补全，或压暗截断重认成子集）：
+ *        - 若前后手均有指纹比对且核心区域未变：无论是否超过 [SUBSET_WINDOW_MS] 均持续判 [PlaySuppressionReason.SUBSET_OR_SUPERSET]；
+ *        - 若无指纹（任一侧为 null）：只在上次入账后 [SUBSET_WINDOW_MS] 内判 [PlaySuppressionReason.SUBSET_OR_SUPERSET]，
+ *          超出时间窗才按无指纹旧口径放行；
+ *      - 只有主点数不同的全新牌（例如挂王后直接盖牌）才放行。
  * 3. 解锁条件（共用同一解锁状态）：
  *    - 本区“出牌”圆标确认轮到这一家（[noteTurn]）；
  *    - 本区经历过一次真实的长清桌（连续空桌 >= 1.5s，[noteLongClear]）；
@@ -217,7 +220,8 @@ class StablePlayGate {
                 if (previous == cards) {
                     return PlayGateDecision.Suppressed(PlaySuppressionReason.EXACT_DUPLICATE)
                 }
-                if (timestampMs - state.acceptedAtMs <= SUBSET_WINDOW_MS &&
+                val hasUnchangedFingerprint = prevFp != null && fingerprint != null
+                if ((hasUnchangedFingerprint || timestampMs - state.acceptedAtMs <= SUBSET_WINDOW_MS) &&
                     isSameMainRankSubsetOrSuperset(previous, cards)
                 ) {
                     return PlayGateDecision.Suppressed(PlaySuppressionReason.SUBSET_OR_SUPERSET)
@@ -503,11 +507,14 @@ fun hasVisibleCardArea(whiteSamples: Int, totalSamples: Int): Boolean =
     totalSamples > 0 && whiteSamples * 100 >= totalSamples * 10
 
 /**
- * 牌桌绿点判定：实测 dev 2929 帧可见牌桌第 3 绿探针点的 green - red 均 >= 50；
- * 半透明通知栏盖住牌桌时绿度被灰白底冲淡（green - red <= 46），收紧到 50 直接判牌桌不可见，防止误推清桌计时。
+ * 牌桌绿点判定：
+ * - 正常绿桌：实测 dev 2929 帧可见牌桌第 3 绿探针点的 green - red 均 >= 50；
+ *   半透明通知栏盖住牌桌时绿度被灰白底冲淡（green - red <= 46），收紧到 50 直接判牌桌不可见，防止误推清桌计时。
+ * - 纯压暗绿桌：烧牌/开点时整桌被 0.5 倍黑色半透明压暗（绿度降到 45..69、红色 <= 20），但仍保持高绿红比。
  */
 fun isTableGreen(red: Int, green: Int, blue: Int): Boolean =
-    green >= 70 && green - red >= 50 && green - blue >= 10
+    (green >= 70 && green - red >= 50 && green - blue >= 10) ||
+        (green in 45..69 && red <= 20 && green - red >= 35 && green - blue >= 7 && green >= red * 3)
 
 /** 宽松绿桌：兼容烧牌/开点 0.55 倍压暗后的桌面（绿色通道仍在 48~72）。压暗面板（如 3, 18, 15）不算。 */
 fun isDimmedOrNormalTableGreen(red: Int, green: Int, blue: Int): Boolean =

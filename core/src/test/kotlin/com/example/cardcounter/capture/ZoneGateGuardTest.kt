@@ -40,6 +40,36 @@ class ZoneGateGuardTest {
     }
 
     @Test
+    fun subsetSupersetWithUnchangedFingerprintRemainsSuppressedBeyondWindowAndAcceptsCoreChange() {
+        val gate = StablePlayGate()
+        val smallJokerAndFiveNines = counts(Rank.SMALL_JOKER to 1, Rank.NINE to 5)
+        val smallJokerAndFourNines = counts(Rank.SMALL_JOKER to 1, Rank.NINE to 4)
+        val baseFp = IntArray(RoiFingerprint.COLUMNS * RoiFingerprint.ROWS) { 0x303030 }
+        val changedCoreFp = baseFp.copyOf().also { arr ->
+            for (r in 6..9) for (c in 0 until 4) arr[r * RoiFingerprint.COLUMNS + c] = 0x303030 + (120 shl 16)
+        }
+
+        gate.commitAccepted(
+            PlayZone.TOP,
+            smallJokerAndFiveNines,
+            10_000L,
+            fingerprint = baseFp,
+            finalizeReason = FinalizeReason.STABLE
+        ) { false }
+
+        // 7 秒后核心区指纹未变：即便超出 SUBSET_WINDOW_MS，未解锁状态下子集重认仍必须拦下。
+        assertEquals(
+            PlayGateDecision.Suppressed(PlaySuppressionReason.SUBSET_OR_SUPERSET),
+            gate.check(PlayZone.TOP, smallJokerAndFourNines, 17_000L, fingerprint = baseFp)
+        )
+
+        // 若核心区域发生换牌级变化：正常放行。
+        assertTrue(
+            gate.check(PlayZone.TOP, smallJokerAndFourNines, 17_000L, fingerprint = changedCoreFp) is PlayGateDecision.Accept
+        )
+    }
+
+    @Test
     fun pureWildFollowUpAfterTheWindowIsANewPlay() {
         val gate = StablePlayGate()
         val oneJoker = counts(Rank.BIG_JOKER to 1)

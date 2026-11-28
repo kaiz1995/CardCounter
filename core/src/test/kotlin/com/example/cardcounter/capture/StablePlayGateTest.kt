@@ -145,6 +145,15 @@ class StablePlayGateTest {
         assertFalse(isTableGreen(red = 245, green = 245, blue = 245))
         // 半透明下拉通知栏盖住绿桌时 green 仍在 70+，但红通道被垫高（green - red <= 46），必须判非牌桌绿。
         assertFalse(isTableGreen(red = 31, green = 77, blue = 64))
+        // 灰暗面板/通知栏压暗反例：红通道偏高或绿红比不足，必须判非牌桌绿。
+        assertFalse(isTableGreen(red = 25, green = 55, blue = 45))
+        // 烧牌/开点纯压暗绿桌（实测探针 RGB）：必须仍判为牌桌绿。
+        assertTrue(isTableGreen(red = 14, green = 60, blue = 50))
+        assertTrue(isTableGreen(red = 11, green = 54, blue = 45))
+        assertTrue(isTableGreen(red = 12, green = 55, blue = 45))
+        assertTrue(isTableGreen(red = 11, green = 53, blue = 44))
+        assertTrue(isTableGreen(red = 10, green = 52, blue = 42))
+        assertTrue(isTableGreen(red = 10, green = 51, blue = 42))
     }
 
     @Test

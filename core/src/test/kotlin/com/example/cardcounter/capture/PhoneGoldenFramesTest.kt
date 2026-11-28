@@ -34,8 +34,8 @@ class PhoneGoldenFramesTest {
     }
 
     /**
-     * 与手机 CaptureProbeService.isCardWhiteColumn 同一规则：一列里三通道都 >= 190 的点至少 8 个。
-     * 手机那份是私有函数，:core 够不到，这里按同样的常量重写；手机改了常量，这里也要跟着改。
+     * 与手机 CaptureProbeService.isCardWhiteColumn 同一规则：一列里满足 [isCardSurfaceColor] 的点至少 8 个。
+     * 手机那份是私有函数，这里按同样的常量重写；手机改了常量，这里也要跟着改。
      */
     private fun isCardWhiteColumn(raster: Raster, x: Int, top: Int, bottom: Int): Boolean {
         var white = 0
@@ -44,7 +44,7 @@ class PhoneGoldenFramesTest {
             val red = (rgb shr 16) and 0xff
             val green = (rgb shr 8) and 0xff
             val blue = rgb and 0xff
-            if (red >= PLAY_WHITE_LIMIT && green >= PLAY_WHITE_LIMIT && blue >= PLAY_WHITE_LIMIT) {
+            if (isCardSurfaceColor(red, green, blue)) {
                 white++
                 if (white >= CARD_WHITE_COLUMN_MIN_PIXELS) return true
             }
@@ -142,7 +142,6 @@ class PhoneGoldenFramesTest {
 
     private companion object {
         // 与 CaptureProbeService 里的私有常量一致。
-        const val PLAY_WHITE_LIMIT = 190
         const val CARD_WHITE_COLUMN_MIN_PIXELS = 8
     }
 }
