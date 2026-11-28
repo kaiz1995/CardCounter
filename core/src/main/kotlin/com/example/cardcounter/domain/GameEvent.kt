@@ -61,8 +61,8 @@ enum class PauseReason(val displayName: String) {
     NEW_GAME_UNCLEAR("分不清是不是新的一局"),
     CAPTURE_INTERRUPTED("截屏被中断了"),
 
-    /** 手牌或外面出牌会让某个点数超过库存，原事件不进账本。 */
-    CONSERVATION_FAILURE("有一手牌认错了，记的牌数对不上"),
+    /** 手牌或外面出牌会让某个点数超过库存，原事件不进账本；常见于上一局打完进入新一局尚未开新局。 */
+    CONSERVATION_FAILURE("开始新一局了，或牌数对不上"),
     CORRUPTED_SESSION("这一局的记录损坏了"),
 
     /** 出牌阶段开始时没拿到合格的手牌（见 HandAutoLock）；不允许事后补认。 */

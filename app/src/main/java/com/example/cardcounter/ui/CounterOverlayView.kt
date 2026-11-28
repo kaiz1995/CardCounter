@@ -193,7 +193,7 @@ class CounterOverlayView(context: Context) : View(context) {
         }
     }
 
-    /** 停记时只在 stopBlock 画一块：标题、一行 PauseReason 文案、一行“长按「开新局」重新开始”。 */
+    /** 停记时只在 stopBlock 画一块：标题、一行 PauseReason 文案、一行“请按住「长按开新局」”。 */
     private fun drawStopBlock(canvas: Canvas, current: GameState?) {
         val reason = current?.pauseReason
         val skipped = probe.gameSkipped && reason == null
@@ -210,7 +210,7 @@ class CounterOverlayView(context: Context) : View(context) {
 
         val title = if (reason != null) "记牌已停" else "本局未记"
         val detail = reason?.displayName ?: "中途打开，等下一局"
-        val hint = "长按「开新局」重新开始"
+        val hint = "请按住「长按开新局」"
         val maxTextWidth = rect.width - 10f
 
         drawFittedLine(canvas, title, bounds.centerX(), rect.y + 15f, maxTextWidth, 13f, COLOR_RED)
