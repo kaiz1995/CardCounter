@@ -36,6 +36,7 @@ import com.example.cardcounter.domain.PauseReason
 import com.example.cardcounter.domain.Rank
 import com.example.cardcounter.domain.RankCounts
 import com.example.cardcounter.domain.SessionPhase
+import com.example.cardcounter.persistence.KeyEventLog
 import com.example.cardcounter.persistence.SessionRepository
 import com.example.cardcounter.persistence.SessionStore
 import com.example.cardcounter.recognition.GoujiPlayRules
@@ -57,6 +58,8 @@ class CaptureProbeService : Service() {
 
     /** 上一次写进日志的牌桌可见性；只在翻转时记一条 TABLE_VISIBLE_CHANGED。 */
     private var lastLoggedTableVisible: Boolean? = null
+    /** 上一次写进日志的各出牌区局部遮挡状态；仅在外部区且状态翻转时记一条 ZONE_OCCLUDED_CHANGED。 */
+    private val lastLoggedZoneOccluded = BooleanArray(PlayZone.entries.size)
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private val callbackThread = HandlerThread("capture-probe")
@@ -84,7 +87,15 @@ class CaptureProbeService : Service() {
     private val zoneSignals = ZoneSignalTracker()
     private val roiEventCache = RoiPlayEventCache<RoiFrame>(
         isStill = { previous, current -> RoiFingerprint.isStill(previous.fingerprint, current.fingerprint) },
-        discard = { it.bitmap?.recycle() }
+        discard = { it.bitmap?.recycle() },
+        onDrop = { zone, reason, stillCount, visibleSamples ->
+            if (zone.source == PlaySource.OUTSIDE &&
+                !gameSkipped &&
+                (reason != RoiDropReason.CLEARED_NEVER_STILL || visibleSamples >= 2)
+            ) {
+                logWarn("ROI_CACHE_DROPPED zone=$zone reason=$reason still=$stillCount visible=$visibleSamples")
+            }
+        }
     )
     private var lastRoiSampleAt = 0L
     private var restartPrimeDeadlineAt = 0L
@@ -119,9 +130,11 @@ class CaptureProbeService : Service() {
     private lateinit var sessionActor: SessionActor
     private lateinit var diagnosticsLog: DiagnosticsLog
     private lateinit var diagnosticsStore: SessionStore
+    private lateinit var keyEventLog: KeyEventLog
 
     override fun onCreate() {
         super.onCreate()
+        keyEventLog = KeyEventLog.get(this)
         handRankMatcher = HandRankMatcher(this)
         handCardPositionDetector = HandCardPositionDetector()
         issueSampleStore = IssueSampleStore(this)
@@ -133,10 +146,10 @@ class CaptureProbeService : Service() {
         diagnosticsStore = SessionStore(this)
         diagnosticsStore.loadDiagnostics()?.let { json ->
             runCatching { diagnosticsLog.loadRecentJson(json) }
-                .onFailure { Log.w(TAG, "DIAGNOSTICS_RESTORE_FAILED", it) }
+                .onFailure { logWarn("DIAGNOSTICS_RESTORE_FAILED", it) }
         }
         publicPlayYolo = runCatching { OnnxRankDetector(this) }
-            .onFailure { Log.w(TAG, "YOLO_DISABLED", it) }
+            .onFailure { logWarn("YOLO_DISABLED", it) }
             .getOrNull()
         callbackThread.start()
         rankThread.start()
@@ -178,9 +191,15 @@ class CaptureProbeService : Service() {
         CaptureProbeStatus.stopped()
         callbackThread.quitSafely()
         rankThread.quitSafely()
-        Log.i(TAG, "CAPTURE_STOPPED")
+        logInfo("CAPTURE_STOPPED")
         super.onDestroy()
     }
+
+    private fun logInfo(message: String) = keyEventLog.i(TAG, message)
+
+    private fun logWarn(message: String, error: Throwable? = null) = keyEventLog.w(TAG, message, error)
+
+    private fun logError(message: String, error: Throwable? = null) = keyEventLog.e(TAG, message, error)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -194,7 +213,7 @@ class CaptureProbeService : Service() {
         }
         if (resultCode != Activity.RESULT_OK || data == null) {
             CaptureProbeStatus.failed("未获得截屏授权")
-            Log.e(TAG, "CAPTURE_FAILED: missing projection permission")
+            logError("CAPTURE_FAILED: missing projection permission")
             stopSelf()
             return
         }
@@ -202,6 +221,7 @@ class CaptureProbeService : Service() {
             CaptureProbeStatus.started()
             OverlayService.refresh(this)
             lastLoggedTableVisible = null
+            lastLoggedZoneOccluded.fill(false)
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE)
                 as MediaProjectionManager
             projection = requireNotNull(manager.getMediaProjection(resultCode, data)) {
@@ -231,7 +251,7 @@ class CaptureProbeService : Service() {
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
                     if (destroyed) return
-                    Log.w(TAG, "CAPTURE_STOPPED_BY_SYSTEM")
+                    logWarn("CAPTURE_STOPPED_BY_SYSTEM")
                     // 用户从系统下拉栏停止投屏后已经没法记牌：采集服务收掉，悬浮窗留着并进入“已暂停”，
                     // 用户点“继续记牌”就能在游戏里重新授权，不用回主界面。
                     CaptureProbeStatus.systemStopped()
@@ -251,10 +271,10 @@ class CaptureProbeService : Service() {
                 null,
                 callbackHandler
             )
-            Log.i(TAG, "CAPTURE_STARTED requested=${width}x${height} dpi=${metrics.densityDpi}")
+            logInfo("CAPTURE_STARTED requested=${width}x${height} dpi=${metrics.densityDpi}")
         } catch (error: Exception) {
             CaptureProbeStatus.failed(error.message ?: error.javaClass.simpleName)
-            Log.e(TAG, "CAPTURE_FAILED", error)
+            logError("CAPTURE_FAILED", error)
             stopSelf()
         }
     }
@@ -267,7 +287,7 @@ class CaptureProbeService : Service() {
             if (firstFrameAt == 0L) {
                 firstFrameAt = now
                 lastReportAt = now
-                Log.i(TAG, "FIRST_FRAME size=${image.width}x${image.height} format=${image.format}")
+                logInfo("FIRST_FRAME size=${image.width}x${image.height} format=${image.format}")
             }
             val isLandscape = image.width > image.height &&
                 resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -374,7 +394,7 @@ class CaptureProbeService : Service() {
                                 )
                                 if (merge != null) {
                                     if (merge.fellBack) {
-                                        Log.w(TAG, "HAND_MERGE_OVER_INVENTORY fallback to single frame merged=${merge.single}")
+                                        logWarn("HAND_MERGE_OVER_INVENTORY fallback to single frame merged=${merge.single}")
                                     }
                                     saveHandSample(yoloFrame, revision, scene, merge, votedPosition, templateCards)
                                 }
@@ -497,7 +517,7 @@ class CaptureProbeService : Service() {
             resetSessionTracking(SessionTrackingReset.onManualNewGame())
         }
         OverlayService.refresh(this)
-        Log.i(TAG, "MANUAL_NEW_GAME")
+        logInfo("MANUAL_NEW_GAME")
     }
 
     /**
@@ -548,8 +568,7 @@ class CaptureProbeService : Service() {
                 )
                 issueSampleStore.saveHandNotRecognized(areaCopy, metadata)
                 OverlayService.refresh(this)
-                Log.w(
-                    TAG,
+                logWarn(
                     "SELF_HAND_LOCK_FAILED reason=HAND_NOT_RECOGNIZED latest=$latestBeforeReset result=${outcomeOf(pauseResult)}"
                 )
                 return
@@ -596,14 +615,12 @@ class CaptureProbeService : Service() {
                     outcome = outcomeOf(confirmResult)
                 )
                 issueSampleStore.saveHandNotRecognized(areaCopy, metadata)
-                Log.w(
-                    TAG,
+                logWarn(
                     "SELF_HAND_CONFIRM_REJECTED confirm=${outcomeOf(confirmResult)} final=${outcomeOf(finalResult)}"
                 )
             }
             OverlayService.refresh(this)
-            Log.i(
-                TAG,
+            logInfo(
                 "SELF_HAND_LOCKED total=${data.cards.total()} positionCount=${data.handCount} " +
                     "cards=${data.cards} result=${outcomeOf(confirmResult)} final=${outcomeOf(finalResult)}"
             )
@@ -714,8 +731,7 @@ class CaptureProbeService : Service() {
         if (lastLoggedTableVisible == tableVisible) return
         lastLoggedTableVisible = tableVisible
         val readings = tableProbeReadings(raster)
-        Log.i(
-            TAG,
+        logInfo(
             "TABLE_VISIBLE_CHANGED visible=$tableVisible hits=${readings.count { it.green }}/${readings.size} " +
                 "need=$TABLE_GREEN_MIN_HITS probes=${readings.joinToString(" ") { it.describe() }}"
         )
@@ -743,7 +759,7 @@ class CaptureProbeService : Service() {
         if (!tableVisible && restartPrimeDeadlineAt > 0L && now >= restartPrimeDeadlineAt) {
             roiEventCache.releasePrime(generation)
             restartPrimeDeadlineAt = 0L
-            Log.i(TAG, "PLAY_GATE_PRIME_RELEASED_OUTSIDE_TABLE")
+            logInfo("PLAY_GATE_PRIME_RELEASED_OUTSIDE_TABLE")
         }
         // 中途打开、圆标、指纹、截图、清桌计数全按同一个 50ms 采样节拍推进（与电脑回放一致）；
         // 非采样帧不能推进清桌计数或中途打开计数，否则瞬时动画帧会误判。
@@ -776,7 +792,7 @@ class CaptureProbeService : Service() {
                 gameSkipped = true
                 OverlayProbeState.update { it.copy(gameSkipped = true) }
                 OverlayService.refresh(this)
-                Log.i(TAG, "OPENED_MID_GAME_SKIP visibleZones=$visibleOutside")
+                logInfo("OPENED_MID_GAME_SKIP visibleZones=$visibleOutside")
                 return
             }
         }
@@ -785,6 +801,11 @@ class CaptureProbeService : Service() {
         }
         PlayZone.entries.forEach { zone ->
             val state = if (tableVisible) zoneStates[zone] else null
+            val occluded = tableVisible && state == ZoneVisibility.OCCLUDED
+            if (tableVisible && zone.source == PlaySource.OUTSIDE && lastLoggedZoneOccluded[zone.ordinal] != occluded) {
+                lastLoggedZoneOccluded[zone.ordinal] = occluded
+                logWarn("ZONE_OCCLUDED_CHANGED zone=$zone occluded=$occluded state=$state")
+            }
             // 局域被压暗面板等遮挡（OCCLUDED）时，按该区桌面不可见处理：不推进清桌、不交出兜底帧、空桌计时归零。
             val zoneTableVisible = tableVisible && state != ZoneVisibility.OCCLUDED
             val visible = zoneTableVisible && isPlayVisible(state == ZoneVisibility.CARD)
@@ -796,8 +817,7 @@ class CaptureProbeService : Service() {
                 null
             }
             roiEventCache.observe(zone, zoneTableVisible, visible, frame, generation)?.let { finalized ->
-                Log.i(
-                    TAG,
+                logInfo(
                     "ROI_FINALIZED zone=${finalized.zone} frames=${finalized.frames.size} reason=${finalized.reason}"
                 )
                 rankHandler.post { finalizeRoiEvent(finalized, now) }
@@ -816,8 +836,8 @@ class CaptureProbeService : Service() {
                     nowMs = now
                 )
                 if (signals.any) {
-                    if (signals.turned) Log.i(TAG, "TURN_BADGE zone=$zone")
-                    if (signals.longCleared) Log.i(TAG, "LONG_CLEAR_UNLOCK zone=$zone")
+                    if (signals.turned) logInfo("TURN_BADGE zone=$zone")
+                    if (signals.longCleared) logInfo("LONG_CLEAR_UNLOCK zone=$zone")
                     gateCoordinator.postZoneSignals(
                         expectedGeneration = generation,
                         zone = zone,
@@ -856,7 +876,7 @@ class CaptureProbeService : Service() {
                     decision = DiagnosticsLog.Decision.RETRY,
                     reason = "NO_CONSENSUS"
                 )
-                Log.w(TAG, "ROI_NO_CONSENSUS zone=${finalized.zone} candidates=$candidates")
+                logWarn("ROI_NO_CONSENSUS zone=${finalized.zone} candidates=$candidates")
                 return
             }
             val ruleCheck = GoujiPlayRules.check(cards)
@@ -869,7 +889,7 @@ class CaptureProbeService : Service() {
                     decision = DiagnosticsLog.Decision.RETRY,
                     reason = "${ruleCheck.code}:${ruleCheck.detail}"
                 )
-                Log.w(TAG, "ROI_RULE_SUSPICIOUS zone=${finalized.zone} code=${ruleCheck.code} cards=$cards")
+                logWarn("ROI_RULE_SUSPICIOUS zone=${finalized.zone} code=${ruleCheck.code} cards=$cards")
                 return
             }
             if (finalized.generation != captureGeneration || gameSkipped) return
@@ -883,7 +903,7 @@ class CaptureProbeService : Service() {
                     decision = DiagnosticsLog.Decision.RETRY,
                     reason = "NOT_ACTIVE"
                 )
-                Log.i(TAG, "NOT_ACTIVE zone=${finalized.zone} cards=$cards")
+                logInfo("NOT_ACTIVE zone=${finalized.zone} cards=$cards")
                 return
             }
             gateCoordinator.handleFinalizedPlay(
@@ -901,7 +921,7 @@ class CaptureProbeService : Service() {
                         decision = DiagnosticsLog.Decision.RETRY,
                         reason = "PRE_PLAY_SKIPPED"
                     )
-                    Log.i(TAG, "PRE_PLAY_SKIPPED zone=${finalized.zone} cards=$cards")
+                    logInfo("PRE_PLAY_SKIPPED zone=${finalized.zone} cards=$cards")
                 },
                 onAdmit = {
                     admitPlay(
@@ -947,7 +967,7 @@ class CaptureProbeService : Service() {
                             decision = DiagnosticsLog.Decision.DUPLICATE,
                             reason = "PLAY_SUBSET_SUPERSET_SUPPRESSED"
                         )
-                        Log.i(TAG, "PLAY_SUBSET_SUPERSET_SUPPRESSED zone=${zone} cards=$cards")
+                        logInfo("PLAY_SUBSET_SUPERSET_SUPPRESSED zone=${zone} cards=$cards")
                     }
                     PlaySuppressionReason.EXACT_DUPLICATE -> {
                         recordDiagnostics(
@@ -957,7 +977,7 @@ class CaptureProbeService : Service() {
                             decision = DiagnosticsLog.Decision.DUPLICATE,
                             reason = "PLAY_DUPLICATE_SUPPRESSED"
                         )
-                        Log.i(TAG, "PLAY_DUPLICATE_SUPPRESSED zone=${zone} cards=$cards")
+                        logInfo("PLAY_DUPLICATE_SUPPRESSED zone=${zone} cards=$cards")
                     }
                     PlaySuppressionReason.EMPTY -> Unit
                 }
@@ -991,8 +1011,7 @@ class CaptureProbeService : Service() {
                     roiEventCache.isCleared(it, expectedGeneration)
                 }
                 OverlayService.refresh(this)
-                Log.i(
-                    TAG,
+                logInfo(
                     "FORMAL_PLAY source=${zone.source} zone=${zone} " +
                         "cards=$cards merged=${merged}"
                 )
@@ -1003,12 +1022,12 @@ class CaptureProbeService : Service() {
             is DispatchResult.Rejected -> {
                 evidence("REDUCER_REJECTED")
                 OverlayService.refresh(this)
-                Log.w(TAG, "PLAY_REJECTED zone=${zone} reason=${result.reason}")
+                logWarn("PLAY_REJECTED zone=${zone} reason=${result.reason}")
             }
             is DispatchResult.Paused -> {
                 evidence("PAUSED_${result.reason.name}")
                 OverlayService.refresh(this)
-                Log.w(TAG, "PLAY_PAUSED zone=${zone} reason=${result.reason}")
+                logWarn("PLAY_PAUSED zone=${zone} reason=${result.reason}")
             }
         }
     }
@@ -1031,12 +1050,12 @@ class CaptureProbeService : Service() {
                         decision = DiagnosticsLog.Decision.RETRY,
                         reason = "NOT_ACTIVE"
                     )
-                    Log.i(TAG, "NOT_ACTIVE zone=${skipped.zone} cards=${skipped.cards}")
+                    logInfo("NOT_ACTIVE zone=${skipped.zone} cards=${skipped.cards}")
                 }
                 return
             }
             val play = plays[i]
-            Log.i(TAG, "PRE_PLAY_REPLAYED zone=${play.zone} cards=${play.cards}")
+            logInfo("PRE_PLAY_REPLAYED zone=${play.zone} cards=${play.cards}")
             admitPlay(
                 play.zone, play.cards, merged = false, sampleTimeMs = sampleTimeMs,
                 expectedGeneration = expectedGeneration
@@ -1073,7 +1092,7 @@ class CaptureProbeService : Service() {
     ) {
         diagnosticsLog.record(evidenceId, zone.name, zone.source.name, quantity, rankTotal, decision, reason)
         runCatching { diagnosticsStore.saveDiagnostics(diagnosticsLog.toRecentJson()) }
-            .onFailure { Log.w(TAG, "DIAGNOSTICS_SAVE_FAILED", it) }
+            .onFailure { logWarn("DIAGNOSTICS_SAVE_FAILED", it) }
     }
 
     private fun reasonOf(result: DispatchResult): String? = when (result) {
@@ -1095,7 +1114,7 @@ class CaptureProbeService : Service() {
             counts[detection.rank] = counts.getValue(detection.rank) + 1
         }
         YoloCards(RankCounts.of(counts), detections.minOfOrNull { it.confidence } ?: 0f, detections)
-    }.onFailure { Log.w(TAG, "YOLO_PLAY_FAILED", it) }.getOrNull()
+    }.onFailure { logWarn("YOLO_PLAY_FAILED", it) }.getOrNull()
 
     private data class YoloCards(
         val cards: RankCounts,
@@ -1131,6 +1150,7 @@ class CaptureProbeService : Service() {
             val next = gateCoordinator.nextGeneration()
             roiEventCache.reset(next, primeExistingTable = reset.primeExistingTable)
             zoneSignals.reset()
+            lastLoggedZoneOccluded.fill(false)
             restartPrimeDeadlineAt = if (reset.primeExistingTable) {
                 SystemClock.elapsedRealtime() + RESTART_TABLE_GRACE_MS
             } else {

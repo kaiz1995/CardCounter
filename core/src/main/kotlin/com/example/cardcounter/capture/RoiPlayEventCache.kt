@@ -15,6 +15,18 @@ enum class FinalizeReason {
     TABLE_HIDDEN
 }
 
+/** 缓存放弃未交出帧的原因：仅向日志回传标量信息，不传帧对象或位图。 */
+enum class RoiDropReason {
+    /** 被新牌盖住时，上一手静止次数未达门槛被当成滑入放弃。 */
+    COVERED_SHORT_STILL,
+
+    /** 已有 pending 还没交出，又被另一段未停稳的静止画面顶掉。 */
+    PENDING_OVERWRITTEN,
+
+    /** 清桌时这段画面从出现到消失始终没静止过一次（never still）。 */
+    CLEARED_NEVER_STILL
+}
+
 /**
  * 每个出牌区的停稳判定：牌面连续静止满 [stableSamples] 次就交出“最后一段连续静止”的帧。
  * 交出后不锁区：画面一旦不静止就算换了画面，再次停稳会再交出一次；同一张画面一直静止只交出一次。
@@ -36,7 +48,8 @@ class RoiPlayEventCache<T>(
     /** 按采样节拍定：手机 50ms 取 3 次（约 150ms），回放约 97ms 取 2 次（约 194ms）。 */
     private val coveredStillSamples: Int = 3,
     private val isStill: (T, T) -> Boolean = { _, _ -> false },
-    private val discard: (T) -> Unit = {}
+    private val discard: (T) -> Unit = {},
+    private val onDrop: (zone: PlayZone, reason: RoiDropReason, stillCount: Int, visibleSamples: Int) -> Unit = { _, _, _, _ -> }
 ) {
     data class Finalized<T>(
         val zone: PlayZone,
@@ -177,6 +190,9 @@ class RoiPlayEventCache<T>(
             // 画面变了或刚出现：新的一段静止从这一帧开始。
             // 上一段静止过还没交出（没停稳就被收走或被盖住）：先留着，新画面静止时判断是盖交出还是放弃，清桌时兜底交出。
             if (!state.delivered && state.stillCount > 0) {
+                if (state.pending.isNotEmpty()) {
+                    onDrop(zone, RoiDropReason.PENDING_OVERWRITTEN, state.pendingStill, state.pendingVisibleSamples)
+                }
                 dropPending(state)
                 state.pending.addAll(state.frames)
                 state.pendingStill = state.stillCount
@@ -197,6 +213,9 @@ class RoiPlayEventCache<T>(
         state.last = null
         state.emptySamples = (state.emptySamples + 1).coerceAtMost(clearSamples)
         if (state.emptySamples < clearSamples) return null
+        if (!state.primed && !state.delivered && fallbackSource(state, minStill = 1) == null && state.currentVisibleSamples > 0) {
+            onDrop(zone, RoiDropReason.CLEARED_NEVER_STILL, state.stillCount, state.currentVisibleSamples)
+        }
         val finalized = takeFallback(zone, state, generation, FinalizeReason.CLEARED, minStill = 1)
         state.cleared = true
         state.primed = false
@@ -236,6 +255,7 @@ class RoiPlayEventCache<T>(
             state.pendingStill >= FAST_PLAY_MIN_STILL_SAMPLES &&
                 state.pendingVisibleSamples >= FAST_PLAY_MIN_VISIBLE_SAMPLES
         if (state.pendingStill < coveredStillSamples && !isSustainedFastPlay) {
+            onDrop(zone, RoiDropReason.COVERED_SHORT_STILL, state.pendingStill, state.pendingVisibleSamples)
             dropPending(state)
             return null
         }

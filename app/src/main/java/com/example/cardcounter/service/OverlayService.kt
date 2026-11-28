@@ -19,7 +19,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
-import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -36,6 +35,7 @@ import com.example.cardcounter.ResumeCaptureActivity
 import com.example.cardcounter.capture.CaptureProbeService
 import com.example.cardcounter.capture.CaptureProbeStatus
 import com.example.cardcounter.capture.OverlayProbeState
+import com.example.cardcounter.persistence.KeyEventLog
 import com.example.cardcounter.persistence.SessionRepository
 import com.example.cardcounter.ui.CounterOverlayView
 import com.example.cardcounter.ui.HoldNewGameButton
@@ -180,7 +180,7 @@ class OverlayService : Service() {
         val pausedBySystem = capture.pausedBySystem && !capture.running
         if (pausedBySystem != lastPaused) {
             lastPaused = pausedBySystem
-            Log.i(
+            KeyEventLog.get(this).i(
                 TAG,
                 if (pausedBySystem) "OVERLAY_PAUSED reason=system_stop" else "OVERLAY_RESUMED captureRunning=${capture.running}"
             )
@@ -426,7 +426,7 @@ class OverlayService : Service() {
 
     /** 从悬浮窗打开透明授权页补发截屏授权，用户留在游戏里。 */
     private fun resumeCapture() {
-        Log.i(TAG, "OVERLAY_RESUME_REQUESTED")
+        KeyEventLog.get(this).i(TAG, "OVERLAY_RESUME_REQUESTED")
         ResumeCaptureActivity.launch(this)
     }
 

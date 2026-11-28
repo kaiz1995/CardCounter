@@ -16,13 +16,15 @@ class RoiPlayEventCacheTest {
         clearSamples: Int = 3,
         coveredStillSamples: Int = 3,
         isStill: (String, String) -> Boolean = ::samePicture,
-        discard: (String) -> Unit = {}
+        discard: (String) -> Unit = {},
+        onDrop: (PlayZone, RoiDropReason, Int, Int) -> Unit = { _, _, _, _ -> }
     ) = RoiPlayEventCache<String>(
         stableSamples = stableSamples,
         clearSamples = clearSamples,
         coveredStillSamples = coveredStillSamples,
         isStill = isStill,
-        discard = discard
+        discard = discard,
+        onDrop = onDrop
     ).also { it.reset(generation = 1, primeExistingTable = false) }
 
     private fun RoiPlayEventCache<String>.see(frame: String, zone: PlayZone = PlayZone.TOP) =
@@ -431,5 +433,45 @@ class RoiPlayEventCacheTest {
         cache.see("b-0")
         assertNull(cache.see("b-1"))
         assertTrue("a-2" in discarded)
+    }
+
+    @Test
+    fun onDropReportsCoveredShortStillAndClearedNeverStillWithoutChangingFinalization() {
+        val drops = mutableListOf<Triple<RoiDropReason, Int, Int>>()
+        val cache = cache(
+            stableSamples = 15,
+            clearSamples = 2,
+            coveredStillSamples = 3,
+            onDrop = { _, reason, still, visible -> drops.add(Triple(reason, still, visible)) }
+        )
+
+        // 1) COVERED_SHORT_STILL: a 静止 2 次（3 帧），被 b 盖住且 b 静止 1 次 -> 放弃 a
+        cache.see("a-0")
+        cache.see("a-1")
+        cache.see("a-2")
+        cache.see("b-0")
+        assertNull(cache.see("b-1"))
+        assertEquals(listOf(Triple(RoiDropReason.COVERED_SHORT_STILL, 2, 3)), drops)
+
+        // b 本身静止过 1 次，清桌仍正常兜底交出，不触发 CLEARED_NEVER_STILL
+        assertNull(cache.empty())
+        assertEquals(FinalizeReason.CLEARED, requireNotNull(cache.empty()).reason)
+        assertEquals(1, drops.size)
+
+        // 2) CLEARED_NEVER_STILL: c-0/d-0 连续变化从未静止，清桌时报告且可见采样数为 2
+        cache.see("c-0")
+        cache.see("d-0")
+        assertNull(cache.empty())
+        assertNull(cache.empty())
+        assertEquals(
+            listOf(
+                Triple(RoiDropReason.COVERED_SHORT_STILL, 2, 3),
+                Triple(RoiDropReason.CLEARED_NEVER_STILL, 0, 2)
+            ),
+            drops
+        )
+        // 持续空桌不重复回调
+        assertNull(cache.empty())
+        assertEquals(2, drops.size)
     }
 }
